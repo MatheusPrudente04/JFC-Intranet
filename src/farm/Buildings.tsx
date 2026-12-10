@@ -1,6 +1,7 @@
 import * as THREE from "three";
 import { useLayoutEffect, useMemo, useRef } from "react";
 import { useFrame } from "@react-three/fiber";
+import { useTexture } from "@react-three/drei";
 import { box, cyl, sph, cone, mat, metal, windowMat, env, clamp } from "./shared";
 import { plankTexture } from "./terrain";
 
@@ -56,6 +57,33 @@ function prism(points: [number, number][], depth: number) {
   const g = new THREE.ExtrudeGeometry(sh, { depth, bevelEnabled: false });
   g.translate(0, 0, -depth / 2);
   return g;
+}
+
+export function FarmSign({ position }: { position: [number, number, number] }) {
+  const boardY = 17.5;
+  const boardWidth = 21.5;
+  const boardHeight = 10;
+  const postHeight = boardY - boardHeight / 2;
+  const logo = useTexture(`${import.meta.env.BASE_URL}logo_site_ok.png`);
+
+  useLayoutEffect(() => {
+    logo.colorSpace = THREE.SRGBColorSpace;
+    logo.needsUpdate = true;
+  }, [logo]);
+
+  return (
+    <group position={position} rotation={[0, 0.7, 0]}>
+      <mesh position={[0, postHeight / 2, 0]} castShadow geometry={box(0.5, postHeight, 0.5)} material={mat("#5b3a22")} />
+      <mesh position={[0, boardY, 0]} castShadow receiveShadow geometry={box(boardWidth, boardHeight, 0.36)} material={mat("#6d4528")} />
+      <mesh position={[0, boardY, 0.2]} geometry={box(boardWidth - 0.6, boardHeight - 0.6, 0.04)}>
+        <meshBasicMaterial color="#ffffff" />
+      </mesh>
+      <mesh position={[0, boardY, 0.23]}>
+        <planeGeometry args={[12, 12 / (518.5 / 414.4)]} />
+        <meshBasicMaterial map={logo} transparent side={THREE.DoubleSide} toneMapped={false} />
+      </mesh>
+    </group>
+  );
 }
 
 /* ============================================================ CELEIRO */

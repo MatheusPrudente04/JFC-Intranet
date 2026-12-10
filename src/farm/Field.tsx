@@ -2,6 +2,8 @@ import * as THREE from "three";
 import { useLayoutEffect, useMemo, useRef } from "react";
 import { leafGeo, merge, paint, place, windify, mulberry32 } from "./shared";
 import { soilTexture } from "./terrain";
+import { Vegetable } from "./Vegetable";
+import type { VegetableVariety } from "./Vegetable";
 
 /* ============================================================
    LAVOURA — 6 culturas procedurais, cada uma é 1 InstancedMesh.
@@ -149,6 +151,7 @@ interface Band {
   stiff: number;
   mound: number;
   mh: number;
+  xRange?: [number, number];
 }
 
 const BANDS: Band[] = [
@@ -171,10 +174,12 @@ function CropBand({ band, seed }: { band: Band; seed: number }) {
   const items = useMemo(() => {
     const r = mulberry32(seed);
     const list: { x: number; z: number; s: number; ry: number; c: THREE.Color }[] = [];
+    const x0 = band.xRange?.[0] ?? -FIELD_W / 2 + 1;
+    const width = band.xRange ? band.xRange[1] - x0 : FIELD_W - 1.5;
     for (const z of band.rows) {
-      const n = Math.floor((FIELD_W - 1.5) / band.dx);
+      const n = Math.floor(width / band.dx);
       for (let i = 0; i < n; i++) {
-        const x = -FIELD_W / 2 + 1 + (i + 0.5) * band.dx + (r() - 0.5) * band.dx * 0.25;
+        const x = x0 + (i + 0.5) * band.dx + (r() - 0.5) * band.dx * 0.25;
         const c = new THREE.Color("#ffffff");
         if (band.kind === "lettuce") {
           if (r() < 0.22) c.setRGB(1.0, 0.42, 0.5);
@@ -220,6 +225,49 @@ function CropBand({ band, seed }: { band: Band; seed: number }) {
       frustumCulled={false}
     />
   );
+}
+
+function VegetableBand({ band, seed }: { band: Band; seed: number }) {
+  const items = useMemo(() => {
+    const r = mulberry32(seed);
+    const x0 = band.xRange?.[0] ?? -FIELD_W / 2 + 1;
+    const width = band.xRange ? band.xRange[1] - x0 : FIELD_W - 1.5;
+    const varieties: VegetableVariety[] = ["repolho", "couve", "alface", "brocolis"];
+    const plants: {
+      position: [number, number, number];
+      rotation: number;
+      scale: number;
+      variety: VegetableVariety;
+      seed: number;
+    }[] = [];
+
+    band.rows.forEach((z, row) => {
+      const count = Math.floor(width / band.dx);
+      for (let i = 0; i < count; i++) {
+        const x = x0 + (i + 0.5) * band.dx + (r() - 0.5) * band.dx * 0.25;
+        plants.push({
+          position: [x, 0.02 + band.mh * 0.9, z + (r() - 0.5) * 0.12],
+          rotation: r() * TAU,
+          scale: band.scale[0] + r() * (band.scale[1] - band.scale[0]),
+          variety: varieties[(i + row) % varieties.length],
+          seed: seed + row * count + i,
+        });
+      }
+    });
+    return plants;
+  }, [band, seed]);
+
+  return (
+    <group>
+      {items.map((plant, i) => <Vegetable key={i} {...plant} />)}
+    </group>
+  );
+}
+
+function CropRows({ band, seed }: { band: Band; seed: number }) {
+  return band.kind === "sunflower"
+    ? <VegetableBand band={band} seed={seed} />
+    : <CropBand band={band} seed={seed} />;
 }
 
 /* canteiro (monte de terra) — perfil semi-elíptico extrudado em X */
@@ -291,6 +339,46 @@ function Mounds() {
   );
 }
 
+function PatchMounds({ bands, soil }: { bands: Band[]; soil: THREE.Texture }) {
+  const ref = useRef<THREE.InstancedMesh>(null!);
+  const geo = useMemo(moundGeo, []);
+  const list = useMemo(() => {
+    const r = mulberry32(99);
+    return bands.flatMap((band) =>
+      band.rows.map((z) => {
+        const k = 0.85 + r() * 0.2;
+        return {
+          x: ((band.xRange![0] + band.xRange![1]) / 2),
+          width: band.xRange![1] - band.xRange![0],
+          z,
+          mh: band.mh,
+          hw: band.mound,
+          color: new THREE.Color().setRGB(k, k * 0.95, k * 0.9),
+        };
+      })
+    );
+  }, [bands]);
+
+  useLayoutEffect(() => {
+    const d = new THREE.Object3D();
+    list.forEach((m, i) => {
+      d.position.set(m.x, 0.02, m.z);
+      d.scale.set(m.width, m.mh, m.hw);
+      d.updateMatrix();
+      ref.current.setMatrixAt(i, d.matrix);
+      ref.current.setColorAt(i, m.color);
+    });
+    ref.current.instanceMatrix.needsUpdate = true;
+    ref.current.instanceColor!.needsUpdate = true;
+  }, [list]);
+
+  return (
+    <instancedMesh ref={ref} args={[geo, undefined, list.length]} receiveShadow frustumCulled={false}>
+      <meshStandardMaterial map={soil} roughness={1} />
+    </instancedMesh>
+  );
+}
+
 export function Field() {
   const soil1 = useMemo(() => soilTexture(14, 7), []);
   const soil2 = useMemo(() => soilTexture(14, 3), []);
@@ -307,8 +395,39 @@ export function Field() {
       </mesh>
       <Mounds />
       {BANDS.map((b, i) => (
-        <CropBand key={b.kind} band={b} seed={100 + i * 17} />
+        <CropRows key={b.kind} band={b} seed={100 + i * 17} />
       ))}
+    </group>
+  );
+}
+
+export function PlantationPatch({ bounds }: { bounds: [number, number, number, number] }) {
+  const [x0, x1, z0, z1] = bounds;
+  const margin = 0.8;
+  const patchDepth = z1 - z0 - margin * 2;
+  const rowCounts = BANDS.map((band) => Math.max(1, Math.round(band.rows.length * patchDepth / (FIELD_Z1 - FIELD_Z0))));
+  const totalRows = rowCounts.reduce((sum, count) => sum + count, 0);
+  let rowIndex = 0;
+  const bands = BANDS.map((band, i) => ({
+    ...band,
+    rows: Array.from({ length: rowCounts[i] }, () => {
+      const z = z0 + margin + ((rowIndex + 0.5) * patchDepth) / totalRows;
+      rowIndex++;
+      return z;
+    }),
+    xRange: [x0 + margin, x1 - margin] as [number, number],
+  }));
+  const baseSoil = useMemo(() => soilTexture(14, 7), []);
+  const moundTexture = useMemo(() => soilTexture(1, 1), []);
+
+  return (
+    <group>
+      <mesh rotation={[-Math.PI / 2, 0, 0]} position={[(x0 + x1) / 2, 0.015, (z0 + z1) / 2]} receiveShadow>
+        <planeGeometry args={[x1 - x0, z1 - z0]} />
+        <meshStandardMaterial map={baseSoil} color="#8c6b4b" roughness={1} />
+      </mesh>
+      <PatchMounds bands={bands} soil={moundTexture} />
+      {bands.map((band, i) => <CropRows key={band.kind} band={band} seed={700 + i * 17} />)}
     </group>
   );
 }

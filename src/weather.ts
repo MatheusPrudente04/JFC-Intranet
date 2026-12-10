@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 
 /* ============================================================
    Clima em tempo real (Open-Meteo) -> estado simplificado da cena
@@ -134,58 +134,6 @@ export function stateFromApi(r: OpenMeteoResponse): WeatherState {
 
 /* ---------------- localizacao ---------------- */
 type Coords = { lat: number; lon: number };
-const FALLBACK: Coords = { lat: -23.5505, lon: -46.6333 }; // Sao Paulo
-const LS_KEY = "farm-bg-coords";
-
-function getCoords(): Promise<Coords> {
-  return new Promise((resolve) => {
-    const cached = (() => {
-      try {
-        const v = localStorage.getItem(LS_KEY);
-        return v ? (JSON.parse(v) as Coords) : null;
-      } catch {
-        return null;
-      }
-    })();
-
-    const byIp = async () => {
-      try {
-        const res = await fetch("https://get.geojs.io/v1/ip/geo.json");
-        const j = await res.json();
-        const lat = parseFloat(j.latitude);
-        const lon = parseFloat(j.longitude);
-        if (Number.isFinite(lat) && Number.isFinite(lon)) return { lat, lon };
-      } catch {
-        /* ignora */
-      }
-      return cached ?? FALLBACK;
-    };
-
-    if (!("geolocation" in navigator)) {
-      byIp().then(resolve);
-      return;
-    }
-    let done = false;
-    const finish = (c: Coords) => {
-      if (done) return;
-      done = true;
-      try {
-        localStorage.setItem(LS_KEY, JSON.stringify(c));
-      } catch {
-        /* ignora */
-      }
-      resolve(c);
-    };
-    navigator.geolocation.getCurrentPosition(
-      (p) => finish({ lat: p.coords.latitude, lon: p.coords.longitude }),
-      () => byIp().then(finish),
-      { timeout: 7000, maximumAge: 3600_000 }
-    );
-    setTimeout(() => {
-      if (!done) byIp().then(finish);
-    }, 9000);
-  });
-}
 
 async function fetchWeather(c: Coords): Promise<WeatherState> {
   const url =
@@ -229,32 +177,67 @@ function urlOverride(): WeatherState | null {
   return base;
 }
 
-/** Hook: clima real da localizacao do usuario, atualizado a cada 10 min */
-export function useLiveWeather(): WeatherState {
-  const [state, setState] = useState<WeatherState>(() => urlOverride() ?? DEFAULT_WEATHER);
+export type LocationStatus = "idle" | "requesting" | "shared" | "denied" | "unavailable";
 
-  useEffect(() => {
-    if (urlOverride()) return;
-    let alive = true;
-    let timer: ReturnType<typeof setTimeout>;
-    let coords: Coords | null = null;
+/** Hook: clima da localizacao atual do usuario, atualizado a cada minuto */
+export function useLiveWeather() {
+  const [weather, setWeather] = useState<WeatherState>(() => urlOverride() ?? DEFAULT_WEATHER);
+  const [locationStatus, setLocationStatus] = useState<LocationStatus>("idle");
+  const coords = useRef<Coords | null>(null);
+  const watchId = useRef<number | null>(null);
+  const requestId = useRef(0);
+  const alive = useRef(false);
 
-    const tick = async () => {
-      try {
-        if (!coords) coords = await getCoords();
-        const w = await fetchWeather(coords);
-        if (alive) setState(w);
-      } catch {
-        /* mantem o ultimo estado */
-      }
-      if (alive) timer = setTimeout(tick, 10 * 60 * 1000);
-    };
-    tick();
-    return () => {
-      alive = false;
-      clearTimeout(timer);
-    };
+  const refreshWeather = useCallback(async (location: Coords) => {
+    const currentRequestId = ++requestId.current;
+    try {
+      const currentWeather = await fetchWeather(location);
+      if (alive.current && currentRequestId === requestId.current) setWeather(currentWeather);
+    } catch {
+      /* mantem o ultimo estado */
+    }
   }, []);
 
-  return state;
+  const requestLocation = useCallback(() => {
+    if (urlOverride()) return;
+    if (!("geolocation" in navigator)) {
+      setLocationStatus("unavailable");
+      return;
+    }
+
+    setLocationStatus("requesting");
+    if (watchId.current !== null) navigator.geolocation.clearWatch(watchId.current);
+    watchId.current = navigator.geolocation.watchPosition(
+      (position) => {
+        if (!alive.current) return;
+        const location = { lat: position.coords.latitude, lon: position.coords.longitude };
+        coords.current = location;
+        setLocationStatus("shared");
+        void refreshWeather(location);
+      },
+      (error) => {
+        if (!alive.current) return;
+        if (error.code === error.PERMISSION_DENIED) setLocationStatus("denied");
+        else if (!coords.current) setLocationStatus("unavailable");
+      },
+      { enableHighAccuracy: true, maximumAge: 0, timeout: 15_000 }
+    );
+  }, [refreshWeather]);
+
+  useEffect(() => {
+    alive.current = true;
+    requestLocation();
+    const timer = setInterval(() => {
+      if (coords.current) void refreshWeather(coords.current);
+    }, 60 * 1000);
+
+    return () => {
+      alive.current = false;
+      clearInterval(timer);
+      if (watchId.current !== null) navigator.geolocation.clearWatch(watchId.current);
+      watchId.current = null;
+    };
+  }, [refreshWeather, requestLocation]);
+
+  return { weather, locationStatus, requestLocation };
 }

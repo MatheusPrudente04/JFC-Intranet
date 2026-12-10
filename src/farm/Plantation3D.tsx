@@ -4,11 +4,49 @@ import { Canvas, useFrame, useThree } from "@react-three/fiber";
 import { PerformanceMonitor } from "@react-three/drei";
 import type { WeatherState } from "../weather";
 import { Environment } from "./Environment";
-import { Field } from "./Field";
-import { Terrain, Roads, Forest, Meadow, Pond, MudPatch, Critters, POND } from "./Scenery";
-import { Barn, Silo, House, WindPump, HayBales, Coop, Trough, Fence } from "./Buildings";
-import { Cow, Sheep, Pig, Horse, Chicken, Duck } from "./Animals";
-import { Farmer, Dog, Tractor, Scarecrow } from "./People";
+import { Field, PlantationPatch } from "./Field";
+import { Terrain, Roads, Forest, Meadow, Pond, Critters } from "./Scenery";
+import { Barn, Silo, House, WindPump, HayBales, Coop, Trough, Fence, FarmSign } from "./Buildings";
+import { Farmer, Tractor, Scarecrow } from "./People";
+
+type NavigatorWithMemory = Navigator & { deviceMemory?: number };
+
+function getInitialQuality() {
+  if (typeof navigator === "undefined") return 2;
+  const device = navigator as NavigatorWithMemory;
+  const cores = device.hardwareConcurrency ?? 8;
+  const memory = device.deviceMemory ?? 8;
+  const smallScreen = window.matchMedia("(max-width: 768px)").matches;
+  return cores <= 4 || memory <= 4 || smallScreen ? 2 : 0;
+}
+
+function FpsThrottle({ fps = 30 }: { fps?: number }) {
+  const invalidate = useThree((state) => state.invalidate);
+
+  useEffect(() => {
+    let timer: ReturnType<typeof setInterval> | undefined;
+    const update = () => {
+      if (document.hidden) {
+        if (timer !== undefined) clearInterval(timer);
+        timer = undefined;
+        return;
+      }
+      if (timer === undefined) {
+        invalidate();
+        timer = setInterval(invalidate, 1000 / fps);
+      }
+    };
+
+    update();
+    document.addEventListener("visibilitychange", update);
+    return () => {
+      if (timer !== undefined) clearInterval(timer);
+      document.removeEventListener("visibilitychange", update);
+    };
+  }, [fps, invalidate]);
+
+  return null;
+}
 
 /* ============================================================
    CÂMERA — cinematográfica, sem interação do usuário.
@@ -67,54 +105,36 @@ const Farm = memo(function Farm() {
       <HayBales position={[-58, 0, -23]} />
       <House position={[44, 0, -29]} />
       <WindPump position={[22, 0, -27]} />
+      <FarmSign position={[-33, 0, -12]} />
 
-      {/* pasto A: vacas + cavalo */}
+      {/* plantio no antigo pasto A */}
       <Fence pts={pastureA} />
-      <Cow area={[-51, -36, -5, 17]} />
-      <Cow area={[-51, -36, -5, 17]} />
-      <Cow area={[-51, -36, -5, 17]} brown scale={0.95} />
-      <Horse area={[-51, -36, -5, 17]} />
+      <PlantationPatch bounds={[-52, -30, -6, 18]} />
       <Trough position={[-52, 0, 4]} rotation={Math.PI / 2} />
 
-      {/* pasto B: ovelhas */}
+      {/* plantio no antigo pasto B */}
       <Fence pts={pastureB} />
-      <Sheep area={[35, 53.5, -5, 17]} />
-      <Sheep area={[35, 53.5, -5, 17]} />
-      <Sheep area={[35, 53.5, -5, 17]} />
-      <Sheep area={[35, 53.5, -5, 17]} />
-      <Sheep area={[35, 53.5, -5, 17]} scale={0.7} />
+      <PlantationPatch bounds={[34.5, 54, -6, 18]} />
       <Trough position={[54, 0, 4]} rotation={Math.PI / 2} />
 
-      {/* galinheiro */}
+      {/* plantio no antigo galinheiro */}
       <Fence pts={chickenYard} />
       <Coop position={[-19.5, 0, 33.4]} rotation={Math.PI} />
-      <Chicken area={[-26, -13, 26, 33]} />
-      <Chicken area={[-26, -13, 26, 33]} color="#a8602e" />
-      <Chicken area={[-26, -13, 26, 33]} color="#2b2420" />
-      <Chicken area={[-26, -13, 26, 33]} color="#c78d4a" />
-      <Chicken area={[-26, -13, 26, 33]} color="#f4f1ea" />
-      <Chicken area={[-26, -13, 26, 33]} color="#8a3a1e" rooster />
+      <PlantationPatch bounds={[-26, -13, 25.3, 31.7]} />
 
-      {/* chiqueiro */}
+      {/* plantio no antigo chiqueiro */}
       <Fence pts={pigPen} />
-      <MudPatch position={[23.5, 0, 29]} r={[4.5, 3.3]} />
-      <Pig area={[17.5, 29.5, 26, 33.5]} />
-      <Pig area={[17.5, 29.5, 26, 33.5]} />
-      <Pig area={[17.5, 29.5, 26, 33.5]} scale={0.75} />
+      <PlantationPatch bounds={[17, 30, 25.3, 33.5]} />
       <Trough position={[27, 0, 34]} />
 
       {/* lagoa */}
       <Pond />
-      <Duck pond={POND} />
-      <Duck pond={POND} />
-      <Duck pond={POND} />
 
       {/* gente */}
       <Farmer
         leader
         o={{ x0: -26, x1: 26, z: 20.6, speed: 0.95, offset: 10, shirt: "#e0a43a", pants: "#4a5b7a", hat: "#d8bd72", skin: "#e2b48c", umbrella: "#2d4a7a" }}
       />
-      <Dog />
       <Farmer
         o={{ x0: -23, x1: 23, z: 3.3, speed: 0.6, offset: 4, shirt: "#4f8fbd", pants: "#5a4a38", hat: "#c9ae62", skin: "#c99673", umbrella: "#7a2d2d" }}
       />
@@ -135,18 +155,29 @@ export default function Plantation3D({
   className?: string;
   offsetScene?: boolean;
 }) {
-  const [level, setLevel] = useState(0); // 0 alto · 1 dpr menor · 2 sem sombras
+  const [level, setLevel] = useState(getInitialQuality);
 
   return (
     <div className={`absolute inset-0 ${className}`} aria-hidden="true">
       <Canvas
-        shadows={level < 2}
-        dpr={level === 0 ? [1, 1.5] : 1}
+        shadows={level === 0}
+        dpr={level === 0 ? [1, 1.5] : level === 1 ? 1 : 0.8}
+        frameloop={level === 2 ? "demand" : "always"}
         camera={{ position: [17, 14, 55], fov: 52, near: 0.5, far: 2000 }}
-        gl={{ antialias: level === 0, powerPreference: "high-performance" }}
+        gl={{
+          antialias: false,
+          powerPreference: "low-power",
+          stencil: false,
+          alpha: false,
+          depth: true,
+        }}
         style={{ pointerEvents: "none" }}
       >
-        <PerformanceMonitor onDecline={() => setLevel((l) => Math.min(2, l + 1))} flipflops={4} />
+        <PerformanceMonitor
+          onDecline={() => setLevel((current) => Math.min(2, current + 1))}
+          flipflops={4}
+        />
+        {level === 2 && <FpsThrottle fps={30} />}
         <Environment wx={weather} low={level >= 1} />
         <Rig offsetScene={offsetScene} />
         <Terrain />

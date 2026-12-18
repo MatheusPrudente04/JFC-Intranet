@@ -1,11 +1,11 @@
 /** Lightweight low-poly bird for Three.js. Supply your own THREE instance. */
 export function createBird(THREE, options = {}) {
   const root = new THREE.Group();
-  const bodyMat = new THREE.MeshStandardMaterial({ color: options.color ?? 0x397b88, roughness: 0.88, flatShading: true });
-  const lightMat = new THREE.MeshStandardMaterial({ color: options.bellyColor ?? 0xc6ddd0, roughness: 1, flatShading: true });
-  const wingMat = new THREE.MeshStandardMaterial({ color: options.wingColor ?? 0x245866, roughness: 0.9, flatShading: true });
-  const beakMat = new THREE.MeshStandardMaterial({ color: 0xe5ad59, roughness: 0.9, flatShading: true });
-  const eyeMat = new THREE.MeshStandardMaterial({ color: 0x10252b, roughness: 0.4 });
+  const bodyMat = new THREE.MeshStandardMaterial({ color: options.color ?? 0xe7edf0, roughness: 0.88, flatShading: true });
+  const lightMat = new THREE.MeshStandardMaterial({ color: options.bellyColor ?? 0xffffff, roughness: 1, flatShading: true });
+  const wingMat = new THREE.MeshStandardMaterial({ color: options.wingColor ?? 0x8ca3b5, roughness: 0.9, flatShading: true });
+  const beakMat = new THREE.MeshStandardMaterial({ color: 0x8ca3b5, roughness: 0.9, flatShading: true });
+  const eyeMat = new THREE.MeshStandardMaterial({ color: 0x34495e, roughness: 0.4 });
   const geometries = [];
   function mesh(geo, mat, parent, pos, scale, rotation) {
     geometries.push(geo); const m = new THREE.Mesh(geo, mat);

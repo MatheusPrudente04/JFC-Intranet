@@ -233,8 +233,8 @@ export function Environment({ wx, low }: { wx: WeatherState; low: boolean }) {
   const cur = useRef<Cur>(mkState());
   const L = useRef({ next: 5, flash: 0, second: -1 });
 
-  useEffect(() => {
-    windU.uGrow.value = 0;
+  useLayoutEffect(() => {
+    windU.uGrow.value = 1;
   }, []);
 
   useFrame((st, dtRaw) => {
@@ -261,8 +261,6 @@ export function Environment({ wx, low }: { wx: WeatherState; low: boolean }) {
       for (const key of VEC_KEYS) S[key].lerp(tg[key], k).normalize();
     }
 
-    // grow-in da lavoura
-    windU.uGrow.value = clamp((t - 0.4) / 4.5);
     windU.uTime.value = t;
     windU.uWind.value = 0.1 + S.wind * 0.85;
 

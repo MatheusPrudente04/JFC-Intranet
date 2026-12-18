@@ -1,5 +1,5 @@
 import * as THREE from "three";
-import { memo, useEffect, useState } from "react";
+import { memo, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { Canvas, useFrame, useThree } from "@react-three/fiber";
 import { PerformanceMonitor } from "@react-three/drei";
 import type { WeatherState } from "../weather";
@@ -44,6 +44,29 @@ function FpsThrottle({ fps = 30 }: { fps?: number }) {
       document.removeEventListener("visibilitychange", update);
     };
   }, [fps, invalidate]);
+
+  return null;
+}
+
+function AnimationClock({ isPlaying }: { isPlaying: boolean }) {
+  const clock = useThree((state) => state.clock);
+  const elapsedTime = useRef(5);
+  const initialized = useRef(false);
+
+  useLayoutEffect(() => {
+    if (isPlaying) {
+      clock.start();
+      clock.elapsedTime = elapsedTime.current;
+    } else {
+      clock.stop();
+      if (initialized.current) {
+        elapsedTime.current = clock.elapsedTime;
+      } else {
+        clock.elapsedTime = elapsedTime.current;
+      }
+    }
+    initialized.current = true;
+  }, [clock, isPlaying]);
 
   return null;
 }
@@ -148,10 +171,12 @@ const Farm = memo(function Farm() {
    ============================================================ */
 export default function Plantation3D({
   weather,
+  isPlaying,
   className = "",
   offsetScene = true,
 }: {
   weather: WeatherState;
+  isPlaying: boolean;
   className?: string;
   offsetScene?: boolean;
 }) {
@@ -161,11 +186,11 @@ export default function Plantation3D({
     <div className={`absolute inset-0 ${className}`} aria-hidden="true">
       <Canvas
         shadows={level === 0}
-        dpr={level === 0 ? [1, 1.5] : level === 1 ? 1 : 0.8}
-        frameloop={level === 2 ? "demand" : "always"}
+        dpr={level === 0 ? [1.5, 2] : 1.5}
+        frameloop={isPlaying && level !== 2 ? "always" : "demand"}
         camera={{ position: [17, 14, 55], fov: 52, near: 0.5, far: 2000 }}
         gl={{
-          antialias: false,
+          antialias: true,
           powerPreference: "low-power",
           stencil: false,
           alpha: false,
@@ -173,11 +198,12 @@ export default function Plantation3D({
         }}
         style={{ pointerEvents: "none" }}
       >
+        <AnimationClock isPlaying={isPlaying} />
         <PerformanceMonitor
           onDecline={() => setLevel((current) => Math.min(2, current + 1))}
           flipflops={4}
         />
-        {level === 2 && <FpsThrottle fps={30} />}
+        {isPlaying && level === 2 && <FpsThrottle fps={30} />}
         <Environment wx={weather} low={level >= 1} />
         <Rig offsetScene={offsetScene} />
         <Terrain />

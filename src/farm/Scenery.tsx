@@ -2,6 +2,7 @@ import * as THREE from "three";
 import { useLayoutEffect, useMemo, useRef } from "react";
 import { useFrame } from "@react-three/fiber";
 import { Sparkles } from "@react-three/drei";
+import { createBird } from "./bird.js";
 import { env, leafGeo, merge, paint, place, windify, terrainify, mulberry32, smoothstep, mat, box } from "./shared";
 import { H, FLAT_X, FLAT_Z0, FLAT_Z1, buildTerrain, grassTexture, dirtRoadTexture, fbm } from "./terrain";
 
@@ -353,26 +354,21 @@ function Butterfly({ seed }: { seed: number }) {
 }
 
 function Bird({ seed }: { seed: number }) {
-  const g = useRef<THREE.Group>(null!);
-  const wl = useRef<THREE.Mesh>(null!);
-  const wr = useRef<THREE.Mesh>(null!);
+  const flight = useRef<THREE.Group>(null!);
+  const bird = useMemo(() => createBird(THREE), []);
   const R = 38 + seed * 9;
   const sp = 0.09 + (seed % 3) * 0.02;
-  useFrame((st) => {
+
+  useFrame((st, delta) => {
     const t = st.clock.elapsedTime * sp + seed * 2.1;
-    g.current.position.set(Math.cos(t) * R, 22 + seed * 2.5 + Math.sin(t * 3) * 1.2, -18 + Math.sin(t) * R * 0.6);
-    g.current.rotation.y = Math.atan2(-Math.sin(t), Math.cos(t) * 0.6);
-    g.current.rotation.z = -0.25;
-    const f = Math.sin(st.clock.elapsedTime * (7 + seed) + seed);
-    wl.current.rotation.z = f * 0.7;
-    wr.current.rotation.z = -f * 0.7;
+    flight.current.position.set(Math.cos(t) * R, 22 + seed * 2.5 + Math.sin(t * 3) * 1.2, -18 + Math.sin(t) * R * 0.6);
+    flight.current.rotation.y = Math.atan2(-Math.sin(t), Math.cos(t) * 0.6);
+    flight.current.rotation.z = -0.25;
+    bird.update(delta);
   });
   return (
-    <group ref={g} scale={1.8}>
-      <mesh geometry={box(0.12, 0.1, 0.4)} material={mat("#2b2b30")} />
-      <mesh position={[0, 0, 0.26]} geometry={new THREE.ConeGeometry(0.04, 0.12, 4)} rotation={[Math.PI / 2, 0, 0]} material={mat("#d9a030")} />
-      <mesh ref={wl} position={[0.3, 0.02, 0]} geometry={box(0.6, 0.02, 0.22)} material={mat("#3b3b42")} />
-      <mesh ref={wr} position={[-0.3, 0.02, 0]} geometry={box(0.6, 0.02, 0.22)} material={mat("#3b3b42")} />
+    <group ref={flight}>
+      <primitive object={bird.object} />
     </group>
   );
 }
